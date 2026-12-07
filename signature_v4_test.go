@@ -141,18 +141,19 @@ func (s *SignerV4Suite) TestSignV4Case6() {
 func (s *SignerV4Suite) TestSignV1Case1() {
 	headers := map[string]string{
 		"x-log-apiversion":      "0.6.0",
-		"x-log-signaturemethod": "hmac-sha1",
+		"x-log-signaturemethod": "hmac-sha256",
 		"x-log-bodyrawsize":     "0",
 		"Date":                  "Mon, 3 Jan 2010 08:33:47 GMT",
 	}
 	mockAKID := "mockAccessKeyID"
 	mockAKSec := "mockAccessKeySecret"
-	expSign := "Rwm6cTKzoti4HWoe+GKcb6Kv07E="
+	expSign := "hNNf3Nv33R//Gxu++a0anEi7d5xbS5gapaPd/6eIxTk="
 	expAuth := fmt.Sprintf("LOG %s:%s", mockAKID, expSign)
 
 	v1 := SignerV1{accessKeyID: mockAKID, accessKeySecret: mockAKSec}
 	err := v1.Sign("GET", "/logstores", headers, nil)
 	assert.Nil(s.T(), err)
+	assert.Equal(s.T(), "hmac-sha256", headers[HTTPHeaderSignatureMethod])
 	auth := headers[HTTPHeaderAuthorization]
 	assert.Equal(s.T(), expAuth, auth)
 }
@@ -167,7 +168,7 @@ func (s *SignerV4Suite) TestSignV1Case2() {
 	md5Sum := fmt.Sprintf("%X", md5.Sum(body))
 	headers := map[string]string{
 		"x-log-apiversion":      "0.6.0",
-		"x-log-signaturemethod": "hmac-sha1",
+		"x-log-signaturemethod": "hmac-sha256",
 		"x-log-bodyrawsize":     "50",
 		"Content-MD5":           md5Sum,
 		"Content-Type":          "application/x-protobuf",
@@ -176,7 +177,7 @@ func (s *SignerV4Suite) TestSignV1Case2() {
 	}
 	mockAKID := "mockAccessKeyID"
 	mockAKSec := "mockAccessKeySecret"
-	expSign := "87xQWqFaOSewqRIma8kPjGYlXHc="
+	expSign := "GGHiEECbn3P3QaMh2fLMs94z95xDVeQmhULhe54o0S4="
 	expAuth := fmt.Sprintf("LOG %s:%s", mockAKID, expSign)
 	v1 := SignerV1{
 		accessKeyID:     mockAKID,
@@ -184,6 +185,7 @@ func (s *SignerV4Suite) TestSignV1Case2() {
 	}
 	err := v1.Sign("GET", "/logstores/app_log", headers, body)
 	assert.Nil(s.T(), err)
+	assert.Equal(s.T(), "hmac-sha256", headers[HTTPHeaderSignatureMethod])
 	auth := headers[HTTPHeaderAuthorization]
 	assert.Equal(s.T(), expAuth, auth)
 }

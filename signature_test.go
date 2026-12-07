@@ -32,17 +32,18 @@ func (s *SignerV1Suite) SetupTest() {
 func (s *SignerV1Suite) TestSignatureGet() {
 	headers := map[string]string{
 		"x-log-apiversion":      "0.6.0",
-		"x-log-signaturemethod": "hmac-sha1",
+		"x-log-signaturemethod": "hmac-sha256",
 		"x-log-bodyrawsize":     "0",
 		"Date":                  "Mon, 3 Jan 2010 08:33:47 GMT",
 	}
-	digest := "Rwm6cTKzoti4HWoe+GKcb6Kv07E="
+	digest := "hNNf3Nv33R//Gxu++a0anEi7d5xbS5gapaPd/6eIxTk="
 	expectedAuthStr := fmt.Sprintf("LOG %v:%v", s.AccessKeyID, digest)
 
 	err := s.signer.Sign("GET", "/logstores", headers, nil)
 	if err != nil {
 		assert.Fail(s.T(), err.Error())
 	}
+	assert.Equal(s.T(), "hmac-sha256", headers[HTTPHeaderSignatureMethod])
 	auth := headers[HTTPHeaderAuthorization]
 	assert.Equal(s.T(), expectedAuthStr, auth)
 }
@@ -88,7 +89,7 @@ func (s *SignerV1Suite) TestSignaturePost() {
 	}
 	h := map[string]string{
 		"x-log-apiversion":      "0.6.0",
-		"x-log-signaturemethod": "hmac-sha1",
+		"x-log-signaturemethod": "hmac-sha256",
 		"x-log-bodyrawsize":     "50",
 		"Content-MD5":           md5Sum,
 		"Content-Type":          "application/x-protobuf",
@@ -96,11 +97,12 @@ func (s *SignerV1Suite) TestSignaturePost() {
 		"Date":                  "Mon, 3 Jan 2010 08:33:47 GMT",
 	}
 
-	digest := "87xQWqFaOSewqRIma8kPjGYlXHc="
+	digest := "GGHiEECbn3P3QaMh2fLMs94z95xDVeQmhULhe54o0S4="
 	err = s.signer.Sign("GET", "/logstores/app_log", h, body)
 	if err != nil {
 		assert.Fail(s.T(), err.Error())
 	}
+	assert.Equal(s.T(), "hmac-sha256", h[HTTPHeaderSignatureMethod])
 	expectedAuthStr := fmt.Sprintf("LOG %v:%v", s.AccessKeyID, digest)
 	auth := h[HTTPHeaderAuthorization]
 	assert.Equal(s.T(), expectedAuthStr, auth)
