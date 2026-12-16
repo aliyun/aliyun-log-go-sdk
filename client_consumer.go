@@ -211,8 +211,11 @@ func (c *Client) GetCheckpoint(project, logstore string, cgName string) (checkPo
 }
 
 // GetCheckpointWithShard gets checkpoints for a consumer group filtered by shardID.
-// If shardID >= 0, queries only the specified shard; if shardID < 0, queries all shards.
+// shardID must be >= 0.
 func (c *Client) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPointList []*ConsumerGroupCheckPoint, err error) {
+	if shardID < 0 {
+		return nil, NewClientError(fmt.Errorf("shardID must be >= 0, got %d", shardID))
+	}
 	return c.getCheckpoint(project, logstore, cgName, shardID)
 }
 

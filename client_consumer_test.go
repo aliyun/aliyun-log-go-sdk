@@ -74,19 +74,18 @@ func TestGetCheckpointWithShard(t *testing.T) {
 		require.Empty(t, list)
 	})
 
-	t.Run("negative_shard_queries_all_shards", func(t *testing.T) {
+	t.Run("negative_shard_returns_error", func(t *testing.T) {
 		transport := httpmock.NewMockTransport()
 		client := newMockConsumerSLSClient(endpoint, transport)
-		transport.RegisterResponder(http.MethodGet, baseURL,
-			httpmock.NewStringResponder(http.StatusOK, `[
-				{"shard": 0, "checkpoint": "cp-0", "updateTime": 100, "consumer": "c0"},
-				{"shard": 1, "checkpoint": "cp-1", "updateTime": 200, "consumer": "c1"}
-			]`))
 
 		list, err := client.GetCheckpointWithShard(project, logstore, cg, -1)
-		require.NoError(t, err)
-		require.Len(t, list, 2)
-		require.Equal(t, 1, transport.GetCallCountInfo()["GET "+baseURL])
+		require.Error(t, err)
+		require.Nil(t, list)
+		slsErr, ok := err.(*Error)
+		require.True(t, ok)
+		require.Equal(t, "ClientError", slsErr.Code)
+		require.Contains(t, slsErr.Message, "shardID must be >= 0")
+		require.Equal(t, 0, transport.GetTotalCallCount())
 	})
 
 	t.Run("invalid_json", func(t *testing.T) {
