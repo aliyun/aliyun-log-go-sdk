@@ -5,6 +5,7 @@ import (
 	"time"
 
 	sls "github.com/aliyun/aliyun-log-go-sdk"
+	"github.com/aliyun/aliyun-log-go-sdk/internal"
 	"github.com/go-kit/kit/log"
 	"github.com/go-kit/kit/log/level"
 )
@@ -116,9 +117,9 @@ func (consumer *ConsumerClient) updateCheckPoint(shardId int, checkpoint string,
 // - returns ("", nil) when the shard entry exists with an empty checkpoint (not yet committed)
 // - returns an error (CheckpointNotExist) when no checkpoint entry exists for the shard
 func (consumer *ConsumerClient) getCheckPoint(shardId int) (checkpoint string, err error) {
-	var cp *sls.ConsumerGroupCheckPoint
+	var cp *internal.ShardCheckpoint
 	for retry := 0; retry < 3; retry++ {
-		cp, err = consumer.client.GetCheckpointWithShard(consumer.option.Project, consumer.option.Logstore, consumer.consumerGroup.ConsumerGroupName, shardId)
+		cp, err = internal.GetCheckpointWithShard(consumer.client, consumer.option.Project, consumer.option.Logstore, consumer.consumerGroup.ConsumerGroupName, shardId)
 		if err == nil && cp == nil {
 			err = &sls.Error{
 				Code:    "CheckpointNotExist",
