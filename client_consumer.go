@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/aliyun/aliyun-log-go-sdk/internal"
 	"github.com/go-kit/kit/log/level"
 )
 
@@ -206,43 +205,17 @@ func (c *Client) UpdateCheckpoint(project, logstore string, cgName string, consu
 	return nil
 }
 
-func init() {
-	internal.RegisterGetCheckpointWithShard(func(client interface{}, project, logstore, cgName string, shardID int) (*internal.ShardCheckpoint, error) {
-		var (
-			cp  *ConsumerGroupCheckPoint
-			err error
-		)
-		switch c := client.(type) {
-		case *Client:
-			cp, err = c.getCheckpointWithShard(project, logstore, cgName, shardID)
-		case *TokenAutoUpdateClient:
-			cp, err = c.getCheckpointWithShard(project, logstore, cgName, shardID)
-		default:
-			return nil, NewClientError(fmt.Errorf("unsupported client type %T for shard checkpoint query", client))
-		}
-		if err != nil || cp == nil {
-			return nil, err
-		}
-		return &internal.ShardCheckpoint{
-			ShardID:    cp.ShardID,
-			CheckPoint: cp.CheckPoint,
-			UpdateTime: cp.UpdateTime,
-			Consumer:   cp.Consumer,
-		}, nil
-	})
-}
-
 // GetCheckpoint ...
 func (c *Client) GetCheckpoint(project, logstore string, cgName string) (checkPointList []*ConsumerGroupCheckPoint, err error) {
 	return c.getCheckpoint(project, logstore, cgName, -1)
 }
 
-// getCheckpointWithShard gets the checkpoint for a specific shard in a consumer group.
+// GetCheckpointWithShard gets the checkpoint for a specific shard in a consumer group.
 // shardID must be >= 0.
 // Returns (nil, nil) if no checkpoint entry exists for the specified shard.
 // Returns a non-nil *ConsumerGroupCheckPoint with an empty CheckPoint field if the shard
 // exists in the consumer group but has not committed a checkpoint yet.
-func (c *Client) getCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint *ConsumerGroupCheckPoint, err error) {
+func (c *Client) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint *ConsumerGroupCheckPoint, err error) {
 	if shardID < 0 {
 		return nil, NewClientError(fmt.Errorf("shardID must be >= 0, got %d", shardID))
 	}
@@ -256,20 +229,6 @@ func (c *Client) getCheckpointWithShard(project, logstore string, cgName string,
 		}
 	}
 	return nil, nil
-}
-
-func (c *TokenAutoUpdateClient) getCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint *ConsumerGroupCheckPoint, err error) {
-	client, ok := c.logClient.(*Client)
-	if !ok {
-		return nil, NewClientError(fmt.Errorf("unsupported underlying client type %T for shard checkpoint query", c.logClient))
-	}
-	for i := 0; i < c.maxTryTimes; i++ {
-		checkPoint, err = client.getCheckpointWithShard(project, logstore, cgName, shardID)
-		if !c.processError(err) {
-			return
-		}
-	}
-	return
 }
 
 func (c *Client) getCheckpoint(project, logstore string, cgName string, shardID int) (checkPointList []*ConsumerGroupCheckPoint, err error) {
