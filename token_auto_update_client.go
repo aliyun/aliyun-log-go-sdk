@@ -1574,9 +1574,9 @@ func (c *TokenAutoUpdateClient) GetCheckpoint(project, logstore string, cgName s
 	return
 }
 
-func (c *TokenAutoUpdateClient) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPointList []*ConsumerGroupCheckPoint, err error) {
+func (c *TokenAutoUpdateClient) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint *ConsumerGroupCheckPoint, err error) {
 	for i := 0; i < c.maxTryTimes; i++ {
-		checkPointList, err = c.logClient.GetCheckpointWithShard(project, logstore, cgName, shardID)
+		checkPoint, err = c.logClient.GetCheckpointWithShard(project, logstore, cgName, shardID)
 		if !c.processError(err) {
 			return
 		}

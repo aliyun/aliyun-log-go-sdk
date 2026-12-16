@@ -44,7 +44,7 @@ func TestGetCheckpointWithShard(t *testing.T) {
 	project, logstore, cg := "test-project", "test-logstore", "test-cg"
 	baseURL := fmt.Sprintf("http://%s.%s/logstores/%s/consumergroups/%s", project, endpoint, logstore, cg)
 
-	t.Run("shard_0", func(t *testing.T) {
+	t.Run("shard_0_with_checkpoint", func(t *testing.T) {
 		transport := httpmock.NewMockTransport()
 		client := newMockConsumerSLSClient(endpoint, transport)
 		transport.RegisterResponder(http.MethodGet, baseURL+"?shard=0",
@@ -52,15 +52,29 @@ func TestGetCheckpointWithShard(t *testing.T) {
 				{"shard": 0, "checkpoint": "cp-0", "updateTime": 1723094136866340, "consumer": "consumer-0"}
 			]`))
 
-		list, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
 		require.NoError(t, err)
-		require.Len(t, list, 1)
 		require.Equal(t, &ConsumerGroupCheckPoint{
 			ShardID:    0,
 			CheckPoint: "cp-0",
 			UpdateTime: 1723094136866340,
 			Consumer:   "consumer-0",
-		}, list[0])
+		}, cp)
+	})
+
+	t.Run("shard_0_empty_checkpoint", func(t *testing.T) {
+		transport := httpmock.NewMockTransport()
+		client := newMockConsumerSLSClient(endpoint, transport)
+		transport.RegisterResponder(http.MethodGet, baseURL+"?shard=0",
+			httpmock.NewStringResponder(http.StatusOK, `[
+				{"shard": 0, "checkpoint": "", "updateTime": 0, "consumer": ""}
+			]`))
+
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
+		require.NoError(t, err)
+		require.NotNil(t, cp)
+		require.Equal(t, 0, cp.ShardID)
+		require.Equal(t, "", cp.CheckPoint)
 	})
 
 	t.Run("nonexistent_shard_empty_list", func(t *testing.T) {
@@ -69,18 +83,31 @@ func TestGetCheckpointWithShard(t *testing.T) {
 		transport.RegisterResponder(http.MethodGet, baseURL+"?shard=3",
 			httpmock.NewStringResponder(http.StatusOK, `[]`))
 
-		list, err := client.GetCheckpointWithShard(project, logstore, cg, 3)
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, 3)
 		require.NoError(t, err)
-		require.Empty(t, list)
+		require.Nil(t, cp)
+	})
+
+	t.Run("mismatched_shard_id", func(t *testing.T) {
+		transport := httpmock.NewMockTransport()
+		client := newMockConsumerSLSClient(endpoint, transport)
+		transport.RegisterResponder(http.MethodGet, baseURL+"?shard=0",
+			httpmock.NewStringResponder(http.StatusOK, `[
+				{"shard": 1, "checkpoint": "cp-1", "updateTime": 100, "consumer": "c1"}
+			]`))
+
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
+		require.NoError(t, err)
+		require.Nil(t, cp)
 	})
 
 	t.Run("negative_shard_returns_error", func(t *testing.T) {
 		transport := httpmock.NewMockTransport()
 		client := newMockConsumerSLSClient(endpoint, transport)
 
-		list, err := client.GetCheckpointWithShard(project, logstore, cg, -1)
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, -1)
 		require.Error(t, err)
-		require.Nil(t, list)
+		require.Nil(t, cp)
 		slsErr, ok := err.(*Error)
 		require.True(t, ok)
 		require.Equal(t, "ClientError", slsErr.Code)
@@ -94,9 +121,9 @@ func TestGetCheckpointWithShard(t *testing.T) {
 		transport.RegisterResponder(http.MethodGet, baseURL+"?shard=0",
 			httpmock.NewStringResponder(http.StatusOK, `{invalid`))
 
-		list, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
 		require.Error(t, err)
-		require.Nil(t, list)
+		require.Nil(t, cp)
 	})
 
 	t.Run("consumer_group_not_exist", func(t *testing.T) {
@@ -105,9 +132,9 @@ func TestGetCheckpointWithShard(t *testing.T) {
 		transport.RegisterResponder(http.MethodGet, baseURL+"?shard=0",
 			httpmock.NewStringResponder(http.StatusNotFound, `{"errorCode":"ConsumerGroupNotExist","errorMessage":"consumer group not exist"}`))
 
-		list, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
+		cp, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
 		require.Error(t, err)
-		require.Nil(t, list)
+		require.Nil(t, cp)
 		slsErr, ok := err.(*Error)
 		require.True(t, ok)
 		require.Equal(t, int32(http.StatusNotFound), slsErr.HTTPCode)
@@ -133,10 +160,11 @@ func TestGetCheckpointWithShardAuthV4(t *testing.T) {
 		]`), nil
 	})
 
-	list, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
+	cp, err := client.GetCheckpointWithShard(project, logstore, cg, 0)
 	require.NoError(t, err)
-	require.Len(t, list, 1)
-	require.Equal(t, "cp-v4", list[0].CheckPoint)
+	require.NotNil(t, cp)
+	require.Equal(t, 0, cp.ShardID)
+	require.Equal(t, "cp-v4", cp.CheckPoint)
 }
 
 func TestTokenAutoUpdateClientGetCheckpointWithShard(t *testing.T) {
@@ -163,9 +191,9 @@ func TestTokenAutoUpdateClientGetCheckpointWithShard(t *testing.T) {
 		]`), nil
 	})
 
-	list, err := client.GetCheckpointWithShard(project, logstore, cg, 1)
+	cp, err := client.GetCheckpointWithShard(project, logstore, cg, 1)
 	require.NoError(t, err)
-	require.Len(t, list, 1)
-	require.Equal(t, 1, list[0].ShardID)
-	require.Equal(t, "cp-1", list[0].CheckPoint)
+	require.NotNil(t, cp)
+	require.Equal(t, 1, cp.ShardID)
+	require.Equal(t, "cp-1", cp.CheckPoint)
 }

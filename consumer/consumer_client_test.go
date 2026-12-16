@@ -49,38 +49,73 @@ func TestConsumerClientGetCheckPointSpecifiesShardID(t *testing.T) {
 	require.Equal(t, 1, transport.GetCallCountInfo()["GET "+shard2URL])
 }
 
-func TestConsumerClientGetCheckPointEmptyCursorAndEmptyList(t *testing.T) {
-	tests := []struct {
-		name string
-		body string
-	}{
-		{
-			name: "empty_checkpoint_field",
-			body: `[{"shard": 0, "checkpoint": "", "updateTime": 0, "consumer": ""}]`,
-		},
-		{
-			name: "empty_list",
-			body: `[]`,
-		},
-		{
-			name: "mismatched_shard_id",
-			body: `[{"shard": 1, "checkpoint": "cp-other", "updateTime": 100, "consumer": "c1"}]`,
-		},
-	}
+func TestConsumerClientGetCheckPointEmptyCheckpoint(t *testing.T) {
+	transport := httpmock.NewMockTransport()
+	cc := newMockedConsumerClient(transport)
+	shard0URL := checkpointBaseURL(cc) + "?shard=0"
+	transport.RegisterResponder(http.MethodGet, shard0URL,
+		httpmock.NewStringResponder(http.StatusOK, `[{"shard": 0, "checkpoint": "", "updateTime": 0, "consumer": ""}]`))
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			transport := httpmock.NewMockTransport()
-			cc := newMockedConsumerClient(transport)
-			shard0URL := checkpointBaseURL(cc) + "?shard=0"
-			transport.RegisterResponder(http.MethodGet, shard0URL,
-				httpmock.NewStringResponder(http.StatusOK, tc.body))
+	cp, err := cc.getCheckPoint(0)
+	require.NoError(t, err)
+	require.Equal(t, "", cp)
+	require.Equal(t, 1, transport.GetCallCountInfo()["GET "+shard0URL])
+}
 
-			cp, err := cc.getCheckPoint(0)
-			require.NoError(t, err)
-			require.Equal(t, "", cp)
+func TestConsumerClientGetCheckPointNotFoundReturnsError(t *testing.T) {
+	t.Run("empty_list", func(t *testing.T) {
+		transport := httpmock.NewMockTransport()
+		cc := newMockedConsumerClient(transport)
+		shard0URL := checkpointBaseURL(cc) + "?shard=0"
+		transport.RegisterResponder(http.MethodGet, shard0URL,
+			httpmock.NewStringResponder(http.StatusOK, `[]`))
+
+		cp, err := cc.getCheckPoint(0)
+		require.Error(t, err)
+		require.Equal(t, "", cp)
+		slsErr, ok := err.(*sls.Error)
+		require.True(t, ok)
+		require.Equal(t, "CheckpointNotExist", slsErr.Code)
+		require.Equal(t, 3, transport.GetCallCountInfo()["GET "+shard0URL])
+	})
+
+	t.Run("mismatched_shard_id", func(t *testing.T) {
+		transport := httpmock.NewMockTransport()
+		cc := newMockedConsumerClient(transport)
+		shard0URL := checkpointBaseURL(cc) + "?shard=0"
+		transport.RegisterResponder(http.MethodGet, shard0URL,
+			httpmock.NewStringResponder(http.StatusOK, `[{"shard": 1, "checkpoint": "cp-other", "updateTime": 100, "consumer": "c1"}]`))
+
+		cp, err := cc.getCheckPoint(0)
+		require.Error(t, err)
+		require.Equal(t, "", cp)
+		slsErr, ok := err.(*sls.Error)
+		require.True(t, ok)
+		require.Equal(t, "CheckpointNotExist", slsErr.Code)
+		require.Equal(t, 3, transport.GetCallCountInfo()["GET "+shard0URL])
+	})
+
+	t.Run("empty_list_then_recovers", func(t *testing.T) {
+		transport := httpmock.NewMockTransport()
+		cc := newMockedConsumerClient(transport)
+		shard0URL := checkpointBaseURL(cc) + "?shard=0"
+
+		var attempts int32
+		transport.RegisterResponder(http.MethodGet, shard0URL, func(req *http.Request) (*http.Response, error) {
+			n := atomic.AddInt32(&attempts, 1)
+			if n == 1 {
+				return httpmock.NewStringResponse(http.StatusOK, `[]`), nil
+			}
+			return httpmock.NewStringResponse(http.StatusOK, `[
+				{"shard": 0, "checkpoint": "cp-recovered", "updateTime": 1723094138355543, "consumer": "consumer-1"}
+			]`), nil
 		})
-	}
+
+		cp, err := cc.getCheckPoint(0)
+		require.NoError(t, err)
+		require.Equal(t, "cp-recovered", cp)
+		require.Equal(t, int32(2), atomic.LoadInt32(&attempts))
+	})
 }
 
 func TestConsumerClientGetCheckPointRetry(t *testing.T) {
@@ -126,6 +161,10 @@ func TestShardConsumerWorkerInitQueriesCheckpointPerShard(t *testing.T) {
 	transport.RegisterResponder(http.MethodGet, cursor1URL,
 		httpmock.NewStringResponder(http.StatusOK, `{"cursor":"begin-1"}`))
 
+	// Shard 2 returns empty list [], so initialization returns CheckpointNotExist without calling GetCursor.
+	transport.RegisterResponder(http.MethodGet, baseCGURL+"?shard=2",
+		httpmock.NewStringResponder(http.StatusOK, `[]`))
+
 	noopProcessor := ProcessFunc(func(shard int, lgList *sls.LogGroupList, tracker CheckPointTracker) (string, error) {
 		return "", nil
 	})
@@ -144,8 +183,18 @@ func TestShardConsumerWorkerInitQueriesCheckpointPerShard(t *testing.T) {
 	require.Equal(t, "", end1)
 	require.Equal(t, "", worker1.consumerCheckPointTracker.GetCheckPoint())
 
+	worker2 := newShardConsumerWorker(2, cc, nil, noopProcessor, log.NewNopLogger(), newSimpleIoThrottler(1))
+	begin2, end2, err := worker2.consumerInitializeTask()
+	require.Error(t, err)
+	require.Equal(t, "", begin2)
+	require.Equal(t, "", end2)
+	slsErr, ok := err.(*sls.Error)
+	require.True(t, ok)
+	require.Equal(t, "CheckpointNotExist", slsErr.Code)
+
 	calls := transport.GetCallCountInfo()
 	require.Equal(t, 1, calls["GET "+baseCGURL+"?shard=0"])
 	require.Equal(t, 1, calls["GET "+baseCGURL+"?shard=1"])
+	require.Equal(t, 3, calls["GET "+baseCGURL+"?shard=2"])
 	require.Equal(t, 1, calls["GET "+cursor1URL])
 }

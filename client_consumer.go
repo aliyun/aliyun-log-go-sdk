@@ -210,13 +210,25 @@ func (c *Client) GetCheckpoint(project, logstore string, cgName string) (checkPo
 	return c.getCheckpoint(project, logstore, cgName, -1)
 }
 
-// GetCheckpointWithShard gets checkpoints for a consumer group filtered by shardID.
+// GetCheckpointWithShard gets the checkpoint for a specific shard in a consumer group.
 // shardID must be >= 0.
-func (c *Client) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPointList []*ConsumerGroupCheckPoint, err error) {
+// Returns (nil, nil) if no checkpoint entry exists for the specified shard.
+// Returns a non-nil *ConsumerGroupCheckPoint with an empty CheckPoint field if the shard
+// exists in the consumer group but has not committed a checkpoint yet.
+func (c *Client) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint *ConsumerGroupCheckPoint, err error) {
 	if shardID < 0 {
 		return nil, NewClientError(fmt.Errorf("shardID must be >= 0, got %d", shardID))
 	}
-	return c.getCheckpoint(project, logstore, cgName, shardID)
+	checkPointList, err := c.getCheckpoint(project, logstore, cgName, shardID)
+	if err != nil {
+		return nil, err
+	}
+	for _, cp := range checkPointList {
+		if cp != nil && cp.ShardID == shardID {
+			return cp, nil
+		}
+	}
+	return nil, nil
 }
 
 func (c *Client) getCheckpoint(project, logstore string, cgName string, shardID int) (checkPointList []*ConsumerGroupCheckPoint, err error) {
