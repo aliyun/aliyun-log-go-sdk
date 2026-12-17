@@ -1574,6 +1574,16 @@ func (c *TokenAutoUpdateClient) GetCheckpoint(project, logstore string, cgName s
 	return
 }
 
+func (c *TokenAutoUpdateClient) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint string, err error) {
+	for i := 0; i < c.maxTryTimes; i++ {
+		checkPoint, err = c.logClient.GetCheckpointWithShard(project, logstore, cgName, shardID)
+		if !c.processError(err) {
+			return
+		}
+	}
+	return
+}
+
 // ####################### Resource Tags API ######################
 // TagResources tag specific resource
 func (c *TokenAutoUpdateClient) TagResources(project string, tags *ResourceTags) (err error) {
