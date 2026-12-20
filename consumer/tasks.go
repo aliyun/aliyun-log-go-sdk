@@ -56,7 +56,7 @@ func (consumer *ShardConsumerWorker) consumerInitializeTask() (string, string, e
 		if err != nil {
 			level.Warn(consumer.logger).Log("msg", "get specialCursor error", "error", err)
 		}
-		return cursor, endCursor, nil
+		return cursor, endCursor, err
 	}
 	level.Warn(consumer.logger).Log("msg", "CursorPosition setting error, please reset with BEGIN_CURSOR or END_CURSOR or SPECIAL_TIMER_CURSOR")
 	return "", "", errors.New("CursorPositionError")
