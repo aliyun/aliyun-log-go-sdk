@@ -3,11 +3,11 @@ package sls
 import (
 	"encoding/json"
 	"fmt"
-
 	"io/ioutil"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 
 	"github.com/go-kit/kit/log/level"
 )
@@ -207,10 +207,43 @@ func (c *Client) UpdateCheckpoint(project, logstore string, cgName string, consu
 
 // GetCheckpoint ...
 func (c *Client) GetCheckpoint(project, logstore string, cgName string) (checkPointList []*ConsumerGroupCheckPoint, err error) {
+	return c.getCheckpoint(project, logstore, cgName, -1)
+}
+
+// GetCheckpointWithShard gets the checkpoint for a specific shard in a consumer group.
+// shardID must be >= 0.
+// Returns ("", nil) if the shard exists in the consumer group with an empty checkpoint.
+// Returns an error (CheckpointNotExist) if the API returns fewer than 1 checkpoint entry
+// or no entry matching shardID.
+func (c *Client) GetCheckpointWithShard(project, logstore string, cgName string, shardID int) (checkPoint string, err error) {
+	if shardID < 0 {
+		return "", NewClientError(fmt.Errorf("shardID must be >= 0, got %d", shardID))
+	}
+	checkPointList, err := c.getCheckpoint(project, logstore, cgName, shardID)
+	if err != nil {
+		return "", err
+	}
+	for _, cp := range checkPointList {
+		if cp != nil && cp.ShardID == shardID {
+			return cp.CheckPoint, nil
+		}
+	}
+	return "", &Error{
+		Code:    "CheckpointNotExist",
+		Message: fmt.Sprintf("checkpoint not found for shard %d", shardID),
+	}
+}
+
+func (c *Client) getCheckpoint(project, logstore string, cgName string, shardID int) (checkPointList []*ConsumerGroupCheckPoint, err error) {
 	h := map[string]string{
 		"x-log-bodyrawsize": "0",
 	}
 	uri := fmt.Sprintf("/logstores/%v/consumergroups/%v", logstore, cgName)
+	if shardID >= 0 {
+		urlVal := url.Values{}
+		urlVal.Add("shard", strconv.Itoa(shardID))
+		uri = fmt.Sprintf("%s?%s", uri, urlVal.Encode())
+	}
 	r, err := c.request(project, "GET", uri, h, nil)
 	if err != nil {
 		return nil, NewClientError(err)
@@ -221,5 +254,8 @@ func (c *Client) GetCheckpoint(project, logstore string, cgName string) (checkPo
 		return nil, readResponseError(err)
 	}
 	err = json.Unmarshal(buf, &checkPointList)
-	return
+	if err != nil {
+		return nil, err
+	}
+	return checkPointList, nil
 }

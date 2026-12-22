@@ -111,24 +111,20 @@ func (consumer *ConsumerClient) updateCheckPoint(shardId int, checkpoint string,
 	return consumer.client.UpdateCheckpoint(consumer.option.Project, consumer.option.Logstore, consumer.option.ConsumerGroupName, consumer.option.ConsumerName, shardId, checkpoint, forceSucess)
 }
 
-// get a single shard checkpoint, if not，return ""
+// get a single shard checkpoint:
+// - returns (checkpoint, nil) when a persisted checkpoint exists
+// - returns ("", nil) when the shard entry exists with an empty checkpoint (not yet committed)
+// - returns an error when the checkpoint query fails or no checkpoint entry exists for the shard
 func (consumer *ConsumerClient) getCheckPoint(shardId int) (checkpoint string, err error) {
-	checkPonitList := []*sls.ConsumerGroupCheckPoint{}
 	for retry := 0; retry < 3; retry++ {
-		checkPonitList, err = consumer.client.GetCheckpoint(consumer.option.Project, consumer.option.Logstore, consumer.consumerGroup.ConsumerGroupName)
+		checkpoint, err = consumer.client.GetCheckpointWithShard(consumer.option.Project, consumer.option.Logstore, consumer.consumerGroup.ConsumerGroupName, shardId)
 		if err != nil {
 			level.Info(consumer.logger).Log("msg", "shard Get checkpoint gets errors, starts to try again", "shard", shardId, "error", err)
-			time.Sleep(1 * time.Second)
+			if retry < 2 {
+				time.Sleep(1 * time.Second)
+			}
 		} else {
-			break
-		}
-	}
-	if err != nil {
-		return "", err
-	}
-	for _, checkPoint := range checkPonitList {
-		if checkPoint.ShardID == shardId {
-			return checkPoint.CheckPoint, nil
+			return checkpoint, nil
 		}
 	}
 	return "", err
